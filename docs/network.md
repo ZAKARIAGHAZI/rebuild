@@ -25,3 +25,22 @@ Ubuntu WSL2 ran Fabric 2.5.16 and Fabric CA 1.5.22. Both release archives passed
 - Two subsequent `./scripts/network-start.sh` runs succeeded. Both peers reported `reuse-channel`, height 3, and current block hash `sHg9LQZE5t/No9NYxTRYvrPgO1RZfEm18jFbS5FnfmI=`. All six container IDs and start times, the channel block, and the organization credential checksums matched across runs.
 - Both running peers had `enableHistoryDatabase: true` and a history LevelDB directory. A business history query requires the later chaincode deployment.
 - The destructive reset was not exercised. The live network remains available for the next task.
+
+## Demo application identities
+
+With the ReBuild network running, run this from the Ubuntu checkout:
+
+```bash
+./scripts/network-enroll.sh
+```
+
+The script registers and enrolls `atlas-amine` and `atlas-salma` with the Org1 CA and `jadida-youssef` and `jadida-hiba` with the Org2 CA. It verifies each certificate's `appUserId`, client type, signing CA, and matching private key before using it. Repeat the command to verify the same identities and reuse valid credentials. Fabric CA inserts the requested attributes into the enrollment certificate. [Fabric CA user guide](https://hyperledger-fabric-ca.readthedocs.io/en/latest/users-guide.html#attribute-based-access-control)
+
+The generated credentials and enrollment secrets live under the corresponding organizations `users/` directory in `.local/fabric-samples/test-network/organizations/peerOrganizations/`. The generated `.local/fabric-connection.json` uses the [shared schema](contracts.md#fabric-connection-configuration) and contains absolute paths. From the repository root, set the variable in the Ubuntu terminal that will launch the backend:
+
+```bash
+export FABRIC_CONNECTION_CONFIG="$PWD/.local/fabric-connection.json"
+jq '{channelName, organizations: (.organizations | map_values(.peerEndpoint)), users: (.users | map_values(.mspId))}' "$FABRIC_CONNECTION_CONFIG"
+```
+
+The enrollment run verified TLS to `localhost:7051` and `localhost:9051` using the configured peer hostnames and CA certificates. The export matched the example schema, and all ten certificate and key paths were readable under `.local/`. The JSON and private keys had mode `600`. A second run reused all four identities with identical credential and configuration checksums and modification times. Git ignored all generated paths.
