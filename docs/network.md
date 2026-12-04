@@ -44,3 +44,22 @@ jq '{channelName, organizations: (.organizations | map_values(.peerEndpoint)), u
 ```
 
 The enrollment run verified TLS to `localhost:7051` and `localhost:9051` using the configured peer hostnames and CA certificates. The export matched the example schema, and all ten certificate and key paths were readable under `.local/`. The JSON and private keys had mode `600`. A second run reused all four identities with identical credential and configuration checksums and modification times. Git ignored all generated paths.
+
+## Deploy MaterialMarketContract
+
+Once Person 2's TypeScript package and lockfile are available under `chaincode/`, run the following from the Ubuntu checkout while ReBuild is running:
+
+```bash
+./scripts/network-deploy.sh
+./scripts/network-deploy.sh --status
+```
+
+The wrapper builds a temporary copy under `.local/` with `npm ci` and `npm run build`. It passes the compiled Node.js package to the official Fabric Test Network deployment command. It deploys `material-market` on `reuse-channel` as version `1.0`, sequence `1`, with `AND('Org1MSP.peer','Org2MSP.peer')` and no initialization transaction. `MaterialMarketContract` is the transaction namespace defined by Person 2's package. [Fabric chaincode lifecycle documentation](https://hyperledger-fabric.readthedocs.io/en/release-2.5/deploy_chaincode.html)
+
+A repeat run checks the committed definition, signature policy, and each organization's approval and installed package. It skips deployment when the expected definition is already present. If the peers disagree or one organization has an approval without a commit, inspect the lifecycle state before trying again. A code upgrade requires a separate lifecycle operation.
+
+### Task 5 verification
+
+Bash syntax validation passed. The read-only status command queried both peers and confirmed that neither had a committed definition or a sequence 1 approval for `material-market`. Running the deploy command stopped at the missing `chaincode/` guard. The expected signature policy was encoded and decoded with the pinned Fabric CLI tooling. Its on-ledger value can be verified only after deployment.
+
+After deployment, use `atlas-amine` to submit `MaterialMarketContract:CreateLot` for a fresh lot ID. Confirm the actual commit succeeded, then read the lot from Org1 as `atlas-amine` and from Org2 as `jadida-youssef`. Compare the returned data and transaction ID. These checks are pending Person 2's package.
