@@ -1,65 +1,108 @@
 # ReBuild Fabric network
 
-Run the network scripts from the repository in the Ubuntu WSL2 terminal with Docker Desktop's WSL integration enabled. The [version pins](versions.md) and [integration contract](contracts.md) define the environment and interfaces.
+This runbook sets up the two-organization classroom network on one machine. Use the [shared contract](contracts.md) for integration details and the [version reference](versions.md) for the full set of pins and official sources.
+
+## Prerequisites
+
+- On Windows 11, use Ubuntu 24.04 on WSL2. In PowerShell, run `wsl --list --verbose` and check that Ubuntu shows version `2`. In Docker Desktop, use Linux containers and enable Ubuntu under **Settings → Resources → WSL Integration**.
+- Keep the checkout on the Ubuntu Linux filesystem, for example `~/projects/ReBuild`. Run the commands below in the Ubuntu terminal from the repository root. The current bootstrap uses Linux x86-64 release archives.
+- Install any missing tools in Ubuntu. Bash runs the scripts, Git and curl fetch upstream releases, tar and SHA-256 tools extract and verify them, OpenSSL checks certificates and TLS, and jq reads Fabric and connection JSON. The scripts use standard Ubuntu utilities including `flock` and `timeout`.
+- Use Linux Node.js `22.23.5` with bundled npm `10.9.9` for the TypeScript build and teammate packages. The [official Linux archive and checksums](https://nodejs.org/dist/v22.23.5/) are listed alongside the other project versions in [docs/versions.md](versions.md).
+
+Use these commands to check a new machine:
 
 ```bash
-cd /home/ghazi/projects/ReBuild
+uname -sm
+command -v bash git curl tar gzip sha256sum openssl jq flock timeout docker node npm
+docker info --format '{{.ServerVersion}} {{.OSType}}'
+docker compose version
+node --version
+npm --version
+```
+
+Docker should report `linux`. The verified Windows setup used Ubuntu 24.04.5, Docker Engine `29.10.1` and Compose `v5.8.1`. The operator confirmed `docker run --rm hello-world` from Ubuntu.
+
+| Component | Pin |
+| --- | --- |
+| Fabric CLI, peers and orderer | `2.5.16` LTS |
+| Fabric CA CLI and servers | `1.5.22` |
+| Official `fabric-samples` revision | `80a29f44af3af6006003e77d3f90321ce4c29009` |
+| Linux Node.js and npm | `22.23.5` LTS and `10.9.9` |
+| Chaincode runtime image | `hyperledger/fabric-nodeenv:2.5.8` |
+| Chaincode packages and backend SDK | `fabric-contract-api` and `fabric-shim` `2.5.8`, `@hyperledger/fabric-gateway` `1.13.0` |
+
+## Start and inspect the network
+
+Use a checkout that includes the network scripts and their shared settings in [network/fabric.sh](../network/fabric.sh). From the Ubuntu repository root, run:
+
+```bash
 ./scripts/network-bootstrap.sh
 ./scripts/network-start.sh
 ./scripts/network-status.sh
-```
-
-Bootstrap checks the Fabric and Fabric CA archive checksums, installs the pinned Test Network revision, and pulls the four pinned images if needed. The first start uses the official Test Network to generate organization identities through the CAs, start the peers and orderer, and create the channel. Later starts reuse the existing containers and data. Status reports each required container, verifies peer history configuration, and queries the channel ledger through both peers.
-
-The Test Network has one peer each for Org1MSP and Org2MSP and one Raft orderer. Both peers join the same `reuse-channel`. Each peer organization and the ordering organization have their own CA. The peer endpoints are `localhost:7051` and `localhost:9051`. The sample service ports are bound to loopback. Organization credentials and channel artifacts live in `.local/fabric-samples/test-network/`. Peer and orderer ledgers are bind-mounted from its `.rebuild-ledger/` directory. Both peers run with the history database enabled.
-
-Use `./scripts/network-reset.sh` only when you want to delete the local ReBuild ledger, credentials, and channel artifacts. Type `RESET` when prompted. The next start creates a new ledger. If the first start is interrupted, inspect the reported error and generated files before deciding whether to reset.
-
-Upstream reference: [Using the Fabric Test Network](https://hyperledger-fabric.readthedocs.io/en/release-2.5/test_network.html).
-
-## Task 3 verification
-
-Ubuntu WSL2 ran Fabric 2.5.16 and Fabric CA 1.5.22. Both release archives passed SHA-256 verification and Docker installed all four pinned images.
-
-- The initial startup brought up both peers, the orderer, and three CAs. Channel creation initially failed because the wrapper had not exported `FABRIC_CFG_PATH`. After correcting the wrapper, the upstream channel step completed using the existing containers and organization identities.
-- Two subsequent `./scripts/network-start.sh` runs succeeded. Both peers reported `reuse-channel`, height 3, and current block hash `sHg9LQZE5t/No9NYxTRYvrPgO1RZfEm18jFbS5FnfmI=`. All six container IDs and start times, the channel block, and the organization credential checksums matched across runs.
-- Both running peers had `enableHistoryDatabase: true` and a history LevelDB directory. A business history query requires the later chaincode deployment.
-- The destructive reset was not exercised. The live network remains available for the next task.
-
-## Demo application identities
-
-With the ReBuild network running, run this from the Ubuntu checkout:
-
-```bash
 ./scripts/network-enroll.sh
 ```
 
-The script registers and enrolls `atlas-amine` and `atlas-salma` with the Org1 CA and `jadida-youssef` and `jadida-hiba` with the Org2 CA. It verifies each certificate's `appUserId`, client type, signing CA, and matching private key before using it. Repeat the command to verify the same identities and reuse valid credentials. Fabric CA inserts the requested attributes into the enrollment certificate. [Fabric CA user guide](https://hyperledger-fabric-ca.readthedocs.io/en/latest/users-guide.html#attribute-based-access-control)
+- **Bootstrap** downloads the pinned official Test Network and verifies the Fabric and Fabric CA archives before extracting them. It pulls the four pinned Docker images as needed.
+- **Start** brings up the CAs, enrolls the infrastructure identities, starts the peers and Raft orderer, and creates and joins `reuse-channel`. Repeat startup uses the existing containers, credentials and ledger.
+- **Status** reports the six ReBuild containers, queries the channel through both peers, and checks each peer's history setting. To list only ReBuild containers in Docker, run `docker ps --filter label=com.docker.compose.project=rebuild-fabric`.
+- **Enroll** provisions the four application identities, verifies their certificates, and generates the backend connection file. A repeat run reuses valid credentials.
 
-The generated credentials and enrollment secrets live under the corresponding organizations `users/` directory in `.local/fabric-samples/test-network/organizations/peerOrganizations/`. The generated `.local/fabric-connection.json` uses the [shared schema](contracts.md#fabric-connection-configuration) and contains absolute paths. From the repository root, set the variable in the Ubuntu terminal that will launch the backend:
+The scripts use the [official Fabric Test Network](https://hyperledger-fabric.readthedocs.io/en/release-2.5/test_network.html). Runtime files are in `.local/fabric-samples/test-network/`. The peer and orderer ledger directories are under `.rebuild-ledger/` inside that directory.
+
+### Reset local demo data
+
+Run `./scripts/network-reset.sh` only when you want a fresh ledger. Type `RESET` at the prompt to delete the ReBuild ledger, local credentials, channel files, and connection JSON. Then run startup and enrollment again. If initial setup stops partway through, inspect the reported error before deciding whether to reset.
+
+## How the network works
+
+| Organization | Peer and local endpoint | Application users |
+| --- | --- | --- |
+| Atlas Construction (`Org1MSP`) | `peer0.org1.example.com` at `localhost:7051` | `atlas-amine`, `atlas-salma` |
+| Jadida Bâtiment (`Org2MSP`) | `peer0.org2.example.com` at `localhost:9051` | `jadida-youssef`, `jadida-hiba` |
+
+Each peer stores a copy of the `reuse-channel` ledger and validates its transactions. The single Raft orderer sequences submitted transactions into blocks and distributes them to the peers. There is one CA for each peer organization and one for the ordering organization. CAs issue certificates. Each Membership Service Provider (MSP) defines which certificates and roles Fabric trusts for that organization.
+
+The deployment policy `AND('Org1MSP.peer','Org2MSP.peer')` requires a peer endorsement from each organization for a business write. The smart contract defines who can publish, reserve and confirm collection. The ledger records the participants' declarations about collection.
+
+## Backend handoff
+
+Run `./scripts/network-enroll.sh` on the same machine and Ubuntu distro where the backend will run. It registers each user through their organization's CA, enrolls them as a client, and verifies that the certificate contains the exact `appUserId` and matches the private key. The credentials and enrollment secrets stay in the organizations' `users/` directories under `.local/`. [Fabric CA attribute documentation](https://hyperledger-fabric-ca.readthedocs.io/en/latest/users-guide.html#attribute-based-access-control)
+
+From the repository root, set the variable in the Ubuntu shell that will launch the backend:
 
 ```bash
 export FABRIC_CONNECTION_CONFIG="$PWD/.local/fabric-connection.json"
 jq '{channelName, organizations: (.organizations | map_values(.peerEndpoint)), users: (.users | map_values(.mspId))}' "$FABRIC_CONNECTION_CONFIG"
 ```
 
-The enrollment run verified TLS to `localhost:7051` and `localhost:9051` using the configured peer hostnames and CA certificates. The export matched the example schema, and all ten certificate and key paths were readable under `.local/`. The JSON and private keys had mode `600`. A second run reused all four identities with identical credential and configuration checksums and modification times. Git ignored all generated paths.
+The connection file contains absolute TLS certificate, enrollment certificate, and private key paths. Generate it separately on each machine. The backend selects an enrolled identity using `X-Demo-User` and keeps credential material server-side. Use the [connection schema](contracts.md#fabric-connection-configuration) and the [placeholder example](../network/connection.example.json) as the integration reference.
 
-## Deploy MaterialMarketContract
+## Deploy the chaincode when it arrives
 
-Once Person 2's TypeScript package and lockfile are available under `chaincode/`, run the following from the Ubuntu checkout while ReBuild is running:
+When Person 2's `chaincode/` directory contains the TypeScript package, including `package.json` and `package-lock.json`, run:
 
 ```bash
 ./scripts/network-deploy.sh
 ./scripts/network-deploy.sh --status
 ```
 
-The wrapper builds a temporary copy under `.local/` with `npm ci` and `npm run build`. It passes the compiled Node.js package to the official Fabric Test Network deployment command. It deploys `material-market` on `reuse-channel` as version `1.0`, sequence `1`, with `AND('Org1MSP.peer','Org2MSP.peer')` and no initialization transaction. `MaterialMarketContract` is the transaction namespace defined by Person 2's package. [Fabric chaincode lifecycle documentation](https://hyperledger-fabric.readthedocs.io/en/release-2.5/deploy_chaincode.html)
+The wrapper builds a temporary copy under `.local/` with `npm ci` and `npm run build`, then deploys the compiled package using the official Test Network. It targets `material-market`, version `1.0`, sequence `1`, on `reuse-channel`, with the two-peer endorsement policy and no initialization transaction. Person 2's package defines the `MaterialMarketContract` namespace. A repeat run checks the existing definition, approvals, policy and installed packages before skipping deployment. A code upgrade requires a separate lifecycle operation. [Fabric chaincode lifecycle documentation](https://hyperledger-fabric.readthedocs.io/en/release-2.5/deploy_chaincode.html)
 
-A repeat run checks the committed definition, signature policy, and each organization's approval and installed package. It skips deployment when the expected definition is already present. If the peers disagree or one organization has an approval without a commit, inspect the lifecycle state before trying again. A code upgrade requires a separate lifecycle operation.
+## Verified on the project machine
 
-### Task 5 verification
+| Check | Observed result |
+| --- | --- |
+| Shared contract | The connection example parsed and matched the brief. Git ignored generated credentials and artifacts while leaving the source documents and example visible. |
+| Bootstrap | Both Fabric archives passed SHA-256 checks. The pinned binaries, samples revision, and all four Docker images were installed. |
+| Startup and preservation | Two successful startup runs after channel creation showed both peers at height `3`, with the same current block hash `sHg9LQZE5t/No9NYxTRYvrPgO1RZfEm18jFbS5FnfmI=`. All six container IDs and start times, the channel block, and organization credential checksums matched across those runs. |
+| Peer history | Both peers had history enabled and a history LevelDB directory. |
+| Enrollment and export | All four certificates had the correct `appUserId`, CA and matching key. TLS worked at both peer endpoints, and all ten exported credential paths were readable under `.local/`. Git ignored the generated paths. A second enrollment left all credential and configuration checksums and modification times unchanged. |
+| Deployment wrapper | Bash syntax validation passed. Both peers reported no `material-market` commit or sequence 1 approval. The deployment command stopped at the missing-source guard. The expected signature policy round-tripped through pinned Fabric tooling. |
 
-Bash syntax validation passed. The read-only status command queried both peers and confirmed that neither had a committed definition or a sequence 1 approval for `material-market`. Running the deploy command stopped at the missing `chaincode/` guard. The expected signature policy was encoded and decoded with the pinned Fabric CLI tooling. Its on-ledger value can be verified only after deployment.
+The first startup reached channel creation before it hit a missing `FABRIC_CFG_PATH` export. The wrapper was corrected, and the upstream channel step completed using the running containers and existing credentials. The destructive reset has not been exercised.
 
-After deployment, use `atlas-amine` to submit `MaterialMarketContract:CreateLot` for a fresh lot ID. Confirm the actual commit succeeded, then read the lot from Org1 as `atlas-amine` and from Org2 as `jadida-youssef`. Compare the returned data and transaction ID. These checks are pending Person 2's package.
+## Pending integration
+
+1. Deploy Person 2's package. Verify both approvals, installed packages, the committed definition, and the endorsement policy on the channel.
+2. Submit `MaterialMarketContract:CreateLot` as `atlas-amine` with a fresh lot ID. Confirm a valid commit, read the lot through both organizations as `atlas-amine` and `jadida-youssef`, and compare the payloads and transaction ID. Check lot history through both peers.
+3. Once the backend and frontend are integrated, run the [shared acceptance scenario](contracts.md#shared-acceptance-scenario), including the reservation, pickup and competing-reservation checks.
