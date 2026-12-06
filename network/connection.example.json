@@ -1,0 +1,39 @@
+{
+  "channelName": "reuse-channel",
+  "chaincodeName": "material-market",
+  "contractName": "MaterialMarketContract",
+  "organizations": {
+    "Org1MSP": {
+      "peerEndpoint": "localhost:7051",
+      "peerHostAlias": "peer0.org1.example.com",
+      "tlsCaCertPath": "<absolute path>"
+    },
+    "Org2MSP": {
+      "peerEndpoint": "localhost:9051",
+      "peerHostAlias": "peer0.org2.example.com",
+      "tlsCaCertPath": "<absolute path>"
+    }
+  },
+  "users": {
+    "atlas-amine": {
+      "mspId": "Org1MSP",
+      "certificatePath": "<absolute path>",
+      "privateKeyPath": "<absolute path>"
+    },
+    "atlas-salma": {
+      "mspId": "Org1MSP",
+      "certificatePath": "<absolute path>",
+      "privateKeyPath": "<absolute path>"
+    },
+    "jadida-youssef": {
+      "mspId": "Org2MSP",
+      "certificatePath": "<absolute path>",
+      "privateKeyPath": "<absolute path>"
+    },
+    "jadida-hiba": {
+      "mspId": "Org2MSP",
+      "certificatePath": "<absolute path>",
+      "privateKeyPath": "<absolute path>"
+    }
+  }
+}

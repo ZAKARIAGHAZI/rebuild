@@ -1,0 +1,20 @@
+# Local Fabric network data and generated connection config
+/.local/
+
+# Fabric enrollment material and private keys
+keystore/
+signcerts/
+*_sk
+*.key
+*.pem
+*.crt
+*.cer
+*.p12
+*.pfx
+
+# Node dependencies and generated build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
