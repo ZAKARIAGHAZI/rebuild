@@ -1,6 +1,7 @@
 import { Context, Contract } from 'fabric-contract-api';
 import type { Timestamp } from 'fabric-shim';
 import {
+  type LotHistoryEntry,
   type MaterialLot,
   type OrgId,
   parseCreateLot,
@@ -109,4 +110,58 @@ export class MaterialMarketContract extends Contract {
     return serializeLot(await loadLot(ctx, validateId(args[0])));
   }
 
+  async ReserveLot(ctx: Context, ...args: [id: string]): Promise<string> {
+    const { org, userId } = demoIdentity(ctx);
+    requireArgumentCount(args, 1);
+    const lot = await loadLot(ctx, validateId(args[0]));
+    if (lot.status !== 'AVAILABLE') throw new Error('INVALID_STATE: Only available lots can be reserved.');
+    if (lot.ownerOrg === org) throw new Error('FORBIDDEN: A company cannot reserve its own lot.');
+
+    // Reading and writing the same key adds its version to Fabric's MVCC validation.
+    return storeLot(ctx, {
+      ...lot,
+      reservedByOrg: org,
+      reservedByUser: userId,
+      status: 'RESERVED',
+      updatedAt: toIsoTimestamp(ctx.stub.getTxTimestamp()),
+      lastTxId: ctx.stub.getTxID(),
+    });
+  }
+
+  async ConfirmPickup(ctx: Context, ...args: [id: string]): Promise<string> {
+    const { org, userId } = demoIdentity(ctx);
+    requireArgumentCount(args, 1);
+    const lot = await loadLot(ctx, validateId(args[0]));
+    if (lot.status !== 'RESERVED') throw new Error('INVALID_STATE: Only reserved lots can be collected.');
+    if (lot.reservedByOrg !== org) throw new Error('FORBIDDEN: Only the reserving company can confirm pickup.');
+
+    return storeLot(ctx, {
+      ...lot,
+      confirmedBy: userId,
+      status: 'HANDED_OVER',
+      updatedAt: toIsoTimestamp(ctx.stub.getTxTimestamp()),
+      lastTxId: ctx.stub.getTxID(),
+    });
+  }
+
+  async GetLotHistory(ctx: Context, ...args: [id: string]): Promise<string> {
+    demoIdentity(ctx);
+    requireArgumentCount(args, 1);
+    const id = validateId(args[0]);
+    const iterator = await ctx.stub.getHistoryForKey(LOT_PREFIX + id);
+    const history: LotHistoryEntry[] = [];
+    try {
+      for (let result = await iterator.next(); !result.done; result = await iterator.next()) {
+        const { txId, timestamp, isDelete, value } = result.value;
+        if (isDelete) throw new Error(`Unexpected deletion in the history for lot ${id}.`);
+        history.push({ txId, timestamp: toIsoTimestamp(timestamp), isDelete, value: readLotValue(value) });
+      }
+    } finally {
+      await iterator.close();
+    }
+
+    if (history.length === 0) missingLot(id);
+    // Fabric 2.5 returns newest first. Reverse by commit order, even for out-of-order timestamps.
+    return JSON.stringify(history.reverse());
+  }
 }
