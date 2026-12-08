@@ -111,3 +111,10 @@ Fabric ; **la démonstration utilise le vrai backend** (`VITE_USE_FIXTURES=false
 ## Crédits
 
 Modèle 3D, polices et autres ressources : [frontend/ASSETS.md](frontend/ASSETS.md).
+
+## Présentation et vidéo
+
+- [docs/media/ReBuild-presentation.pptx](docs/media/ReBuild-presentation.pptx) : présentation du projet (14 diapositives, notes de l’orateur).
+- [docs/media/ReBuild-demo.mp4](docs/media/ReBuild-demo.mp4) : démonstration de 77 s enregistrée sur le réseau Fabric réel (muette).
+- Pour réenregistrer : registre réinitialisé, API et interface démarrées, puis `node scripts/media/seed-demo.mjs` et
+  `node scripts/media/record-demo.cjs http://localhost:5173 <dossier>` (nécessite `npm i playwright` et Microsoft Edge).

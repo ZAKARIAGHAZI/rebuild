@@ -7,8 +7,10 @@ Légende : **RÉEL** = exécuté contre un réseau Fabric réel · **SIMULÉ** =
 
 | Vérification | Statut | Détail |
 | --- | --- | --- |
-| Scénario d’acceptation complet sur Fabric (`scripts/demo.sh`) | **NON EXÉCUTÉ** | Chaincode et backend pas encore fusionnés dans `develop` ; réseau non démarré sur ce poste |
-| Interface ↔ API ↔ Fabric dans le navigateur | **NON EXÉCUTÉ** | Idem |
+| Scénario d’acceptation complet sur Fabric (`scripts/demo.sh`) | **RÉEL** — 54/54 contrôles réussis, 2 passages, course 200/409 | [demo-run-20261208T195132Z.md](demo-run-20261208T195132Z.md) |
+| Tests d’intégration Fabric du backend (`RUN_FABRIC_INTEGRATION=1 … test:integration`) | **RÉEL** — 1/1 réussi (4 identités, historiques, erreurs, concurrence, 2 passages) | sortie ci-dessous |
+| Interface ↔ API ↔ Fabric dans le navigateur (Edge avec GPU) | **RÉEL** — publier, réserver, confirmer par un collègue, historique ; 0 erreur console | [vidéo](../media/ReBuild-demo.mp4), [lots](screenshots/REAL-lots-1280.png), [création](screenshots/REAL-lot-created-1280.png), [historique](screenshots/REAL-lot-history-1280.png) |
+| Tests unitaires chaincode / backend (Node 22.23.5, WSL) | réussi — 13/13 et 19/19 | `npm test` dans `chaincode/` et `backend/` |
 | `scripts/demo.mjs` contre l’app HTTP du backend | **SIMULÉ** — 54/54 contrôles réussis | [SIMULATED-demo-script-check-2026-12-08.md](SIMULATED-demo-script-check-2026-12-08.md) |
 | Interface contre l’app HTTP du backend (CORS, `X-Demo-User`, création, réservation périmée → 409) | **SIMULÉ** — réussi | [capture](screenshots/SIMULATED-api-stale-reservation-1440.png) |
 | Parcours création → réservation → historique dans l’interface | **FICTIF** — réussi | [capture](screenshots/fixtures-lot-detail-reserved-1440.png) |
@@ -54,7 +56,24 @@ Résultat : TOUS LES CONTRÔLES RÉUSSIS   (54 contrôles, 2 passages, conflit c
   sous les champs, `aria-invalid`, focus sur le premier champ ; écriture en cours → bouton désactivé
   (« Publication en cours… ») et sélecteur d’identité bloqué.
 
-## À exécuter une fois tous les composants fusionnés
+## Exécution réelle du 2026-12-08 (branche `integration/full-app`)
+
+Environnement : Windows 11, WSL Ubuntu 24.04, Docker Desktop 29.4.0 (intégration WSL), Node 22.23.5 / npm 10.9.9,
+Fabric 2.5.16, chaincode `material-market` 1.0 séquence 1 approuvé par Org1MSP et Org2MSP.
+
+```text
+./scripts/network-bootstrap.sh && ./scripts/network-start.sh && ./scripts/network-status.sh   && ./scripts/network-enroll.sh && ./scripts/network-deploy.sh      # exit 0
+(cd backend && cp .env.example .env && npm run build && npm start)    # API prête sur 127.0.0.1:3001
+scripts/demo.sh                                                       # TOUS LES CONTRÔLES RÉUSSIS (54)
+RUN_FABRIC_INTEGRATION=1 API_BASE_URL=http://127.0.0.1:3001 npm --prefix backend run test:integration
+# tests 1 · pass 1 · fail 0
+```
+
+Vidéo : le registre a ensuite été réinitialisé (`network-reset.sh`), réensemencé avec `scripts/media/seed-demo.mjs`,
+puis le parcours a été enregistré par `scripts/media/record-demo.cjs` (Playwright, Edge) contre l’API réelle. La vidéo
+est muette : le son du camion n’est pas capturé par l’enregistreur.
+
+## Pour rejouer
 
 ```bash
 # après les étapes 1 à 5 du README
