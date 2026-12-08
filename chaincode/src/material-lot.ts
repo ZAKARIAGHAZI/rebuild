@@ -1,5 +1,7 @@
 const CATEGORIES = ['tiles', 'wood', 'metal', 'other'] as const;
 const UNITS = ['box', 'piece', 'kg', 'm2'] as const;
+
+// Clients may supply only these fields. The contract assigns ownership, state and audit data.
 const CREATE_FIELDS = new Set(['id', 'title', 'description', 'category', 'quantity', 'unit', 'location']);
 
 export type OrgId = 'Org1MSP' | 'Org2MSP';
@@ -14,6 +16,7 @@ interface CreateLotInput {
   location: string;
 }
 
+/** Snapshot stored at a lot key and returned to API clients. */
 export interface MaterialLot extends CreateLotInput {
   docType: 'materialLot';
   ownerOrg: OrgId;
@@ -27,6 +30,7 @@ export interface MaterialLot extends CreateLotInput {
   lastTxId: string;
 }
 
+/** Snapshot from one committed mutation, with its Fabric transaction metadata. */
 export interface LotHistoryEntry {
   txId: string;
   timestamp: string;
@@ -35,6 +39,7 @@ export interface LotHistoryEntry {
 }
 
 function validationError(message: string): never {
+  // The backend uses this prefix to map a business validation error to HTTP 400.
   throw new Error(`VALIDATION_ERROR: ${message}`);
 }
 
@@ -44,6 +49,7 @@ export function requireArgumentCount(args: readonly unknown[], count: number): v
   }
 }
 
+/** Validates the caller's lot ID before it becomes part of a ledger key. */
 export function validateId(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(value)) {
     validationError('Invalid lot ID.');
@@ -66,6 +72,7 @@ function readChoice<T extends string>(value: unknown, choices: readonly T[], nam
   return choice;
 }
 
+/** Parses a direct transaction argument and normalizes the accepted business fields. */
 export function parseCreateLot(inputJson: string): CreateLotInput {
   if (typeof inputJson !== 'string') validationError('Expected a JSON string.');
 
@@ -83,6 +90,8 @@ export function parseCreateLot(inputJson: string): CreateLotInput {
   if (Object.keys(input).some(key => !CREATE_FIELDS.has(key))) {
     validationError('Unknown lot input property.');
   }
+
+  // Apply shared defaults and numeric limits before constructing the ledger document.
   const description = input.description === undefined ? '' : input.description;
   if (typeof description !== 'string' || description.length > 1000) {
     validationError('description must be a string of at most 1000 characters.');

@@ -10,6 +10,8 @@ import {
 } from './material-lot';
 
 const LOT_PREFIX = 'lot:';
+
+// The exclusive upper bound keeps the range query within the lot namespace.
 const LOT_RANGE_END = 'lot;';
 const DEMO_USERS = new Map<string, OrgId>([
   ['atlas-amine', 'Org1MSP'],
@@ -18,6 +20,7 @@ const DEMO_USERS = new Map<string, OrgId>([
   ['jadida-hiba', 'Org2MSP'],
 ]);
 
+/** Checks the enrolled certificate attribute against the authenticated Fabric MSP. */
 function demoIdentity(ctx: Context): { org: OrgId; userId: string } {
   const mspId = ctx.clientIdentity.getMSPID();
   const userId = ctx.clientIdentity.getAttributeValue('appUserId');
@@ -28,7 +31,7 @@ function demoIdentity(ctx: Context): { org: OrgId; userId: string } {
   return { org, userId };
 }
 
-// Fabric returns Long seconds for proposals and numeric seconds for history records.
+// Normalize proposal Long seconds and history numeric seconds to the same UTC format.
 function toIsoTimestamp({ seconds, nanos }: Timestamp | { seconds: number; nanos: number }): string {
   return new Date(Number(seconds) * 1000 + Math.floor(nanos / 1_000_000)).toISOString();
 }
@@ -47,31 +50,39 @@ function missingLot(id: string): never {
 }
 
 async function loadLot(ctx: Context, id: string): Promise<MaterialLot> {
+  // Fabric returns an empty byte array for an absent world-state key.
   const value = await ctx.stub.getState(LOT_PREFIX + id);
   if (value.length === 0) missingLot(id);
   return readLotValue(value);
 }
 
 async function storeLot(ctx: Context, lot: MaterialLot): Promise<string> {
+  // Return the JSON written to world state so the response contains the same snapshot.
   const json = serializeLot(lot);
   await ctx.stub.putState(LOT_PREFIX + lot.id, Buffer.from(json, 'utf8'));
   return json;
 }
 
+/**
+ * Implements the whole-lot trade on the shared Fabric channel.
+ * Transaction methods use rest tuples to validate argument counts with the agreed business error code.
+ */
 export class MaterialMarketContract extends Contract {
   constructor() {
     super('MaterialMarketContract');
   }
 
-  // Rest tuples let the transactions validate argument counts with business error codes
-  // instead of having Fabric infer and reject argument counts before calling them.
+  /** Publishes a new available lot for the caller's organization. */
   async CreateLot(ctx: Context, ...args: [inputJson: string]): Promise<string> {
     const { org, userId } = demoIdentity(ctx);
     requireArgumentCount(args, 1);
     const input = parseCreateLot(args[0]);
+
+    // Reading the key before insertion lets Fabric detect concurrent creates using the same ID.
     const existing = await ctx.stub.getState(LOT_PREFIX + input.id);
     if (existing.length > 0) throw new Error(`ALREADY_EXISTS: Lot ${input.id} already exists.`);
 
+    // Take the audit timestamp from the proposal so both endorsers use the same value.
     const timestamp = toIsoTimestamp(ctx.stub.getTxTimestamp());
     return storeLot(ctx, {
       ...input,
@@ -88,6 +99,7 @@ export class MaterialMarketContract extends Contract {
     });
   }
 
+  /** Lists the material lots visible to either participating organization. */
   async ListLots(ctx: Context, ...args: []): Promise<string> {
     demoIdentity(ctx);
     requireArgumentCount(args, 0);
@@ -99,17 +111,20 @@ export class MaterialMarketContract extends Contract {
         lots.push(readLotValue(result.value.value));
       }
     } finally {
+      // Release the peer's query iterator even if reading or decoding a record fails.
       await iterator.close();
     }
     return JSON.stringify(lots);
   }
 
+  /** Returns the current snapshot of one lot by its public ID. */
   async ReadLot(ctx: Context, ...args: [id: string]): Promise<string> {
     demoIdentity(ctx);
     requireArgumentCount(args, 1);
     return serializeLot(await loadLot(ctx, validateId(args[0])));
   }
 
+  /** Reserves the entire available lot for a caller from the other organization. */
   async ReserveLot(ctx: Context, ...args: [id: string]): Promise<string> {
     const { org, userId } = demoIdentity(ctx);
     requireArgumentCount(args, 1);
@@ -117,7 +132,7 @@ export class MaterialMarketContract extends Contract {
     if (lot.status !== 'AVAILABLE') throw new Error('INVALID_STATE: Only available lots can be reserved.');
     if (lot.ownerOrg === org) throw new Error('FORBIDDEN: A company cannot reserve its own lot.');
 
-    // Reading and writing the same key adds its version to Fabric's MVCC validation.
+    // Fabric validates the version read above. A competing reservation based on a stale version cannot commit.
     return storeLot(ctx, {
       ...lot,
       reservedByOrg: org,
@@ -128,11 +143,14 @@ export class MaterialMarketContract extends Contract {
     });
   }
 
+  /** Records a pickup declaration from any enrolled user at the reserving organization. */
   async ConfirmPickup(ctx: Context, ...args: [id: string]): Promise<string> {
     const { org, userId } = demoIdentity(ctx);
     requireArgumentCount(args, 1);
     const lot = await loadLot(ctx, validateId(args[0]));
     if (lot.status !== 'RESERVED') throw new Error('INVALID_STATE: Only reserved lots can be collected.');
+
+    // Authorization is at the organization level. Record the actual confirming user for the audit trail.
     if (lot.reservedByOrg !== org) throw new Error('FORBIDDEN: Only the reserving company can confirm pickup.');
 
     return storeLot(ctx, {
@@ -144,6 +162,7 @@ export class MaterialMarketContract extends Contract {
     });
   }
 
+  /** Returns the full lot snapshots in chronological ledger order. */
   async GetLotHistory(ctx: Context, ...args: [id: string]): Promise<string> {
     demoIdentity(ctx);
     requireArgumentCount(args, 1);
@@ -153,6 +172,7 @@ export class MaterialMarketContract extends Contract {
     try {
       for (let result = await iterator.next(); !result.done; result = await iterator.next()) {
         const { txId, timestamp, isDelete, value } = result.value;
+        // Every supported mutation retains a full document. A deletion indicates inconsistent history.
         if (isDelete) throw new Error(`Unexpected deletion in the history for lot ${id}.`);
         history.push({ txId, timestamp: toIsoTimestamp(timestamp), isDelete, value: readLotValue(value) });
       }
