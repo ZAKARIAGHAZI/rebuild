@@ -40,9 +40,18 @@ verify_identity() {
         <<<"$attributes" >/dev/null
 }
 
+install_node_ou_config() {
+    local msp_dir=$1
+    local config="$registrar/msp/config.yaml"
+    if ! cmp -s "$config" "$msp_dir/config.yaml"; then
+        install -m 600 -- "$config" "$msp_dir/config.yaml"
+    fi
+}
+
 enroll_identity() {
     local user_id=$1 user_home="$registrar/users/$1" secret result stage
     if verify_identity "$user_home/msp" "$user_id" "$signing_ca"; then
+        install_node_ou_config "$user_home/msp"
         printf 'Reused %s (%s)\n' "$user_id" "$msp_id"
         return
     fi
@@ -71,6 +80,7 @@ enroll_identity() {
     fi
     verify_identity "$stage/msp" "$user_id" "$signing_ca" \
         || fail "Certificate or key verification failed for $user_id. Inspect $stage/msp."
+    install_node_ou_config "$stage/msp"
 
     if [[ -d "$user_home/msp" ]]; then
         mv -T -- "$user_home/msp" "$stage/previous-msp"
